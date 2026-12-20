@@ -10,6 +10,7 @@ import { IssOrbit, eciToScene, sunDirectionECI, gmst, R_EARTH_KM } from './astro
 import { createEarth, EARTH_R } from './earth.js';
 import { createSky, createSun, createFlare } from './sky.js';
 import { GibsPatch } from './gibs.js';
+import { createCupola, maxRadiusAt, Y_MIN, Y_MAX } from './cupola.js';
 
 // ───────────── parámetros (útiles para compartir enlaces / pruebas) ─────────────
 // ?t=2026-12-20T12:00:00Z  hora inicial · ?speed=0  pausa · ?cam=iss|wide|earth|cupola · ?d=&az=&el= cámara orbital · ?hud=0
@@ -27,6 +28,7 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight, false);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.8;
+renderer.localClippingEnabled = true;       // recorte de la Cúpula exterior al entrar (ver cupola.js)
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.shadowMap.autoUpdate = false;       // el modelo de la ISS tiene ~2 M de triángulos: las sombras se recalculan 1 de cada 3 cuadros
@@ -108,6 +110,17 @@ const issModel = new THREE.Group();
 issRoot.add(issModel);
 let issReady = false;
 
+// Interior de la Cúpula (src/cupola.js). Va dentro de issRoot, en la posición real de la Cúpula en el modelo
+// (medida sobre los vértices: lado nadir del nodo Tranquility), en metros del marco de la ISS: +X cenit, +Y vuelo, +Z estribor.
+const CUPOLA_POS_M = [0.0, -4.88, -7.29];
+const cupola = createCupola();
+cupola.rig.position.set(...CUPOLA_POS_M.map((m) => m * 1e-6));
+// ejes del rig: +X local = sentido de vuelo, +Y = cenit, +Z = babor (= −Z de la ISS)
+cupola.rig.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(
+  new THREE.Vector3(0, 1, 0), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 0, -1)));
+issRoot.add(cupola.rig);
+let cupolaShell = null;     // la Cúpula exterior del modelo: se oculta al estar dentro
+
 const draco = new DRACOLoader(manager).setDecoderPath('draco/');
 // Modelo: NASA 3D Resources «ISS (D) IGOAL» (con paneles iROSA, Nauka, Bishop…), optimizado a ~12 MB.
 // En el GLB: cenit = +Y, proa = −X, estribor = +Z, armadura de 108,5 m a lo largo de Z.
@@ -130,8 +143,11 @@ new GLTFLoader(manager).setDRACOLoader(draco).load('models/iss.glb', (gltf) => {
     const m = o.material;
     m.envMapIntensity = 1;
     m.roughness = Math.max(m.roughness, 0.3);
+    // recorte del volumen de la Cúpula mientras se está dentro (planos "lejanos" = sin efecto afuera)
+    m.clippingPlanes = cupola.clipPlanes; m.clipIntersection = true; m.clipShadows = true;
   });
   issModel.add(holder);
+  cupolaShell = model.getObjectByName('Cupola');
   issReady = true;
   window.__iss = { box, size, center, s };
 });
@@ -154,12 +170,29 @@ const VIEWS = {
   cupola: { kind: 'look',  fov: 78 },
 };
 let viewName = 'iss';
-const cam = { az: 2.35, el: 0.38, dist: 0.00022, azT: 2.35, elT: 0.38, distT: 0.00022, yaw: 0, pitch: 0, yawT: 0, pitchT: 0 };
+const cam = {
+  az: 2.35, el: 0.38, dist: 0.00022, azT: 2.35, elT: 0.38, distT: 0.00022, yaw: 0, pitch: 0, yawT: 0, pitchT: 0,
+  pos: new THREE.Vector3(), vel: new THREE.Vector3(),      // dentro de la Cúpula: posición (m) y velocidad (m/s) en el marco del rig
+};
+const keys = new Set();
+const NEAR_OUT = 1e-6, NEAR_IN = 1e-8;                      // plano cercano: 1 m afuera, 1 cm dentro de la Cúpula
+
+// Sombras: afuera cubren toda la ISS (±80 m); dentro de la Cúpula se cierran a ±6 m alrededor de ella (~6 mm por texel)
+const SHADOW_OUT = { half: 0.00008, near: 0.00002, far: 0.0002, bias: -0.0004, normalBias: 2e-7 };
+const SHADOW_IN = { half: 0.000006, near: 0.00008, far: 0.00012, bias: -0.00005, normalBias: 3e-9 };
+function setShadowMode(inside) {
+  const s = inside ? SHADOW_IN : SHADOW_OUT;
+  sc.left = sc.bottom = -s.half; sc.right = sc.top = s.half; sc.near = s.near; sc.far = s.far;
+  sc.updateProjectionMatrix();
+  sunLight.shadow.bias = s.bias;
+  sunLight.shadow.normalBias = s.normalBias;
+}
 
 // marco orbital local (LVLH): up = cenit, fwd = velocidad, h = normal al plano orbital
 const F = { up: new THREE.Vector3(0, 1, 0), fwd: new THREE.Vector3(1, 0, 0), h: new THREE.Vector3(0, 0, 1) };
 const WORLD_FRAME = { up: new THREE.Vector3(0, 1, 0), fwd: new THREE.Vector3(1, 0, 0), h: new THREE.Vector3(0, 0, 1) };
 
+const hintEl = document.getElementById('hint');
 const fadeEl = Object.assign(document.createElement('div'), {});
 Object.assign(fadeEl.style, { position: 'fixed', inset: 0, background: '#000', opacity: 0, pointerEvents: 'none', transition: 'opacity .28s', zIndex: 5 });
 document.body.appendChild(fadeEl);
@@ -179,8 +212,17 @@ function setView(name, instant = false) {
         cam.el = cam.elT = 0.3;
       }
     } else {
-      Object.assign(cam, { yaw: 0, pitch: 0.25, yawT: 0, pitchT: 0.25 });
+      Object.assign(cam, { yaw: 0, pitch: -0.55, yawT: 0, pitchT: -0.55 });
+      cam.pos.set(0, -0.8, 0); cam.vel.set(0, 0, 0);
     }
+    // interior de la Cúpula: se muestra solo cuando la cámara está dentro (la cáscara exterior se oculta)
+    const inside = name === 'cupola';
+    cupola.setActive(inside);
+    if (cupolaShell) cupolaShell.visible = !inside;
+    camera.near = inside ? NEAR_IN : NEAR_OUT;
+    camera.updateProjectionMatrix();
+    setShadowMode(inside);
+    hintEl.hidden = !inside || params.get('hud') === '0';
     document.querySelectorAll('#cams button').forEach((b) => b.classList.toggle('on', b.dataset.cam === name));
   };
   if (instant) return apply();
@@ -210,9 +252,13 @@ canvas.addEventListener('pointermove', (e) => {
   if (VIEWS[viewName].kind === 'orbit') {
     cam.azT -= dx * 0.005; cam.elT = THREE.MathUtils.clamp(cam.elT + dy * 0.005, -1.5, 1.5);
   } else {
-    cam.yawT -= dx * 0.0035 * k; cam.pitchT = THREE.MathUtils.clamp(cam.pitchT - dy * 0.0035 * k, -0.1, 3.0);
+    cam.yawT -= dx * 0.0035 * k; cam.pitchT = THREE.MathUtils.clamp(cam.pitchT - dy * 0.0035 * k, -1.55, 1.55);
   }
 });
+// flotar dentro de la Cúpula: WASD / flechas (adelante, atrás, lados), Espacio o E (sube hacia el nodo), C o Q (baja hacia la ventana)
+addEventListener('keydown', (e) => { if (!e.ctrlKey && !e.metaKey && !e.altKey) { keys.add(e.code); if (viewName === 'cupola' && e.code === 'Space') e.preventDefault(); } });
+addEventListener('keyup', (e) => keys.delete(e.code));
+addEventListener('blur', () => keys.clear());
 canvas.addEventListener('wheel', (e) => { e.preventDefault(); zoom(Math.exp(e.deltaY * 0.0012)); }, { passive: false });
 function zoom(f) {
   const v = VIEWS[viewName];
@@ -240,6 +286,7 @@ if (params.get('hud') === '0') document.querySelectorAll('header,aside,nav,foote
 // ───────────── bucle ─────────────
 const sunDir = new THREE.Vector3(1, 0, 0);
 const issPos = new THREE.Vector3();
+const cupolaWorld = new THREE.Vector3(), _fv = new THREE.Vector3(), _rv = new THREE.Vector3(), _eul = new THREE.Euler();
 const _v = new THREE.Vector3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
 const marker = document.getElementById('marker');
 const el = (id) => document.getElementById(id);
@@ -271,13 +318,16 @@ function frame(now) {
   // orientación de la ISS: eje X del modelo = cenit, Y = dirección de vuelo, Z = normal orbital (armadura)
   _m.makeBasis(F.up, F.fwd, F.h);
   issRoot.quaternion.setFromRotationMatrix(_m);
+  const inCupola = viewName === 'cupola';
+  if (inCupola) { issRoot.updateMatrixWorld(true); cupola.rig.getWorldPosition(cupolaWorld); cupola.updateClip(true); }
 
   // eclipse: la ISS entra en la sombra de la Tierra
   const along = issPos.dot(sunDir);
   const perp = Math.sqrt(Math.max(issPos.lengthSq() - along * along, 0));
   const lit = along > 0 ? 1 : smoothstep(EARTH_R * 0.990, EARTH_R * 1.012, perp);
-  sunLight.position.copy(sunDir).multiplyScalar(0.0001);
-  sunLight.target.position.set(0, 0, 0);
+  // dentro de la Cúpula la sombra se centra en ella (mapa de ±6 m); afuera, en toda la ISS
+  if (inCupola) sunLight.target.position.copy(cupolaWorld); else sunLight.target.position.set(0, 0, 0);
+  sunLight.position.copy(sunDir).multiplyScalar(0.0001).add(sunLight.target.position);
   sunLight.intensity = SUN_E * lit;
   const dayBelow = smoothstep(-0.25, 0.6, F.up.dot(sunDir));
   earthshine.position.copy(F.up).multiplyScalar(-0.0001);
@@ -301,11 +351,22 @@ function frame(now) {
     camera.up.copy(fr.up);
     camera.lookAt(target);
   } else {
+    // dentro de la Cúpula: mirar con yaw/pitch (0 = sentido de vuelo) y flotar con inercia, sin atravesar las paredes
     cam.yaw += (cam.yawT - cam.yaw) * k; cam.pitch += (cam.pitchT - cam.pitch) * k;
-    camera.position.copy(F.up).multiplyScalar(-0.0000135);               // bajo el casco, lado nadir
-    _m.makeBasis(_v.copy(F.h).negate(), F.fwd, F.up);                     // mira al nadir, "arriba" = rumbo
-    _q.setFromRotationMatrix(_m);
-    _q2.setFromEuler(new THREE.Euler(-cam.pitch, cam.yaw, 0, 'YXZ'));
+    _q2.setFromEuler(_eul.set(cam.pitch, cam.yaw - Math.PI / 2, 0, 'YXZ'));   // marco del rig: mira a +X con yaw = 0
+    const fwdL = _fv.set(0, 0, -1).applyQuaternion(_q2), rightL = _rv.set(1, 0, 0).applyQuaternion(_q2);
+    const has = (...c) => c.some((x) => keys.has(x));
+    const mf = (has('KeyW', 'ArrowUp') ? 1 : 0) - (has('KeyS', 'ArrowDown') ? 1 : 0);
+    const mr = (has('KeyD', 'ArrowRight') ? 1 : 0) - (has('KeyA', 'ArrowLeft') ? 1 : 0);
+    const mu = (has('Space', 'KeyE') ? 1 : 0) - (has('KeyC', 'KeyQ') ? 1 : 0);
+    cam.vel.addScaledVector(fwdL, mf * dt * 1.6).addScaledVector(rightL, mr * dt * 1.6).y += mu * dt * 1.6;
+    cam.vel.multiplyScalar(Math.exp(-dt * 2.2)).clampLength(0, 0.9);
+    cam.pos.addScaledVector(cam.vel, dt);
+    cam.pos.y = THREE.MathUtils.clamp(cam.pos.y, Y_MIN, Y_MAX);
+    const rMax = maxRadiusAt(cam.pos.y), r = Math.hypot(cam.pos.x, cam.pos.z);
+    if (r > rMax) { cam.pos.x *= rMax / r; cam.pos.z *= rMax / r; cam.vel.multiplyScalar(0.5); }
+    camera.position.copy(cam.pos).applyMatrix4(cupola.rig.matrixWorld);
+    cupola.rig.getWorldQuaternion(_q);
     camera.quaternion.copy(_q).multiply(_q2);
   }
 
@@ -375,7 +436,7 @@ const start = () => {
   const loader = document.getElementById('loader');
   loader.classList.add('done');
   setTimeout(() => loader.remove(), 1200);
-  window.__sim = { setView, setSpeed, scene, camera, renderer, earth, cam, get simMs() { return simMs; } };
+  window.__sim = { setView, setSpeed, scene, camera, renderer, earth, cam, cupola, keys, get simMs() { return simMs; } };
 };
 // esperar el TLE solo un momento: si la red tarda, se arranca con la órbita aproximada y se actualiza al llegar
 const tleOrTimeout = () => Promise.race([tleReady, new Promise((r) => setTimeout(r, 3500))]);
