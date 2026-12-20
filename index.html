@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Estación Espacial · Simulación en tiempo real — ATACK IoT Robotics</title>
+  <meta name="description" content="Simulación realista de la Estación Espacial Internacional en órbita: Tierra con texturas NASA, atmósfera física, ciclo día/noche y posición orbital real." />
+  <meta name="theme-color" content="#000000" />
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <canvas id="scene"></canvas>
+
+  <div id="loader">
+    <div class="loader-inner">
+      <div class="loader-title">ATACK <span>IoT · ROBOTICS</span></div>
+      <div class="loader-sub">Inicializando simulación orbital</div>
+      <div class="bar"><div id="bar-fill"></div></div>
+      <div id="loader-msg">Cargando texturas…</div>
+    </div>
+  </div>
+
+  <header id="top">
+    <div class="brand">ESTACIÓN ESPACIAL <span>· simulación orbital</span></div>
+    <div id="utc">--:--:-- UTC</div>
+  </header>
+
+  <aside id="telemetry" class="panel">
+    <h2>Telemetría</h2>
+    <dl>
+      <dt>Latitud</dt><dd id="t-lat">—</dd>
+      <dt>Longitud</dt><dd id="t-lon">—</dd>
+      <dt>Altitud</dt><dd id="t-alt">—</dd>
+      <dt>Velocidad</dt><dd id="t-vel">—</dd>
+      <dt>Luz solar</dt><dd id="t-sun">—</dd>
+      <dt>Fuente órbita</dt><dd id="t-src">—</dd>
+      <dt>Imágenes</dt><dd id="t-img">—</dd>
+    </dl>
+  </aside>
+
+  <nav id="controls" class="panel">
+    <div class="group" id="cams">
+      <button data-cam="iss" class="on">Estación</button>
+      <button data-cam="wide">Vista amplia</button>
+      <button data-cam="earth">Planeta</button>
+      <button data-cam="cupola">Cúpula</button>
+    </div>
+    <div class="group" id="speeds">
+      <span class="lbl">Tiempo</span>
+      <button data-speed="1">1×</button>
+      <button data-speed="10" class="on">10×</button>
+      <button data-speed="60">60×</button>
+      <button data-speed="300">300×</button>
+    </div>
+    <div class="group">
+      <button id="btn-live" title="Volver a la hora real">Ahora</button>
+      <button id="btn-fs" title="Pantalla completa">Pantalla completa</button>
+    </div>
+  </nav>
+
+  <div id="marker" hidden><span>ISS</span></div>
+
+  <footer id="credits">
+    Tierra: NASA Earth Observatory (Blue Marble Next Generation, Black Marble 2016, GEBCO) · Imágenes recientes: NASA GIBS (VIIRS/MODIS) · Estrellas: NASA SVS Deep Star Maps 2020 · Modelo ISS: NASA 3D Resources · Órbita: CelesTrak · ARISS
+  </footer>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
