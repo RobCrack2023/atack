@@ -26,7 +26,9 @@ html, body { margin: 0; height: 100%; background: #000; color: var(--fg); overfl
 }
 #top .brand { font-weight: 700; color: #fff; }
 #top .brand span { color: var(--dim); font-weight: 400; }
+#top .clock { text-align: right; }
 #utc { color: var(--accent); font-variant-numeric: tabular-nums; }
+#local { margin-top: 5px; color: var(--dim); font-size: 11px; letter-spacing: .12em; font-variant-numeric: tabular-nums; }
 
 #telemetry { position: fixed; left: 16px; bottom: 44px; padding: 12px 16px; min-width: 230px; font-size: 12px; }
 #telemetry h2 { margin: 0 0 8px; font-size: 10px; letter-spacing: .25em; color: var(--dim); font-weight: 500; text-transform: uppercase; }
@@ -78,6 +80,7 @@ button.on { background: rgba(77,179,255,.28); border-color: var(--accent); color
 
 @media (max-width: 720px) {
   #telemetry { bottom: 150px; }
+  #local .ld { display: none; }   /* en pantallas estrechas solo hora y zona */
   #controls { left: 16px; right: 16px; align-items: stretch; }
   #controls .group { flex-wrap: wrap; justify-content: center; }
   #credits { display: none; }

@@ -290,7 +290,13 @@ const cupolaWorld = new THREE.Vector3(), _fv = new THREE.Vector3(), _rv = new TH
 const _v = new THREE.Vector3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
 const marker = document.getElementById('marker');
 const el = (id) => document.getElementById(id);
-const tel = { lat: el('t-lat'), lon: el('t-lon'), alt: el('t-alt'), vel: el('t-vel'), sun: el('t-sun'), src: el('t-src'), img: el('t-img'), utc: el('utc') };
+const tel = { lat: el('t-lat'), lon: el('t-lon'), alt: el('t-alt'), vel: el('t-vel'), sun: el('t-sun'), src: el('t-src'), img: el('t-img'), utc: el('utc'), local: el('local') };
+// Hora local del navegador (zona horaria de quien mira), calculada sobre la hora simulada
+const localFmt = new Intl.DateTimeFormat('es-CL', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23', timeZoneName: 'short' });
+const localTime = (d) => {
+  const p = Object.fromEntries(localFmt.formatToParts(d).map((x) => [x.type, x.value]));
+  return `<span class="ld">${p.year}-${p.month}-${p.day} </span>${p.hour}:${p.minute}:${p.second} ${p.timeZoneName}`;
+};
 let hudTimer = 0;
 const smoothstep = (a, b, x) => { const t = THREE.MathUtils.clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
@@ -416,6 +422,7 @@ function frame(now) {
     tel.sun.textContent = lit > 0.99 ? 'Iluminada' : lit < 0.01 ? 'Sombra de la Tierra' : (along > 0 ? '…' : 'Amanecer/atardecer orbital');
     tel.src.textContent = orbit.source;
     tel.utc.textContent = `${date.toISOString().slice(0, 19).replace('T', ' ')} UTC${speed !== 1 ? ` · ×${speed}` : ''}`;
+    tel.local.innerHTML = `Hora local · ${localTime(date)}`;   // solo contiene números y la abreviatura de zona del propio navegador
   }
 }
 
