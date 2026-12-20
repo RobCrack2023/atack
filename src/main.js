@@ -390,7 +390,9 @@ function frame(now) {
   const sunPt = camera.position.clone().addScaledVector(sunDir, 1500);
   const ndc = sunPt.clone().project(camera);
   const front = camera.getWorldDirection(new THREE.Vector3()).dot(sunDir) > 0.02;
-  flare.update(ndc, front && Math.abs(ndc.x) < 1.6 && Math.abs(ndc.y) < 1.6 ? unblocked : 0, camera.aspect);
+  // Dentro de la Cúpula no hay destello de lente: sus "fantasmas" son una capa 2D que no sabe de la estación y se dibujaba encima de
+  // paneles y vigas (parecían luces fijas que atraviesan la estructura). El Sol y su halo siguen en 3D, ocluidos por el z-buffer.
+  flare.update(ndc, !inCupola && front && Math.abs(ndc.x) < 1.6 && Math.abs(ndc.y) < 1.6 ? unblocked : 0, camera.aspect);
 
   earth.setPatch(gibs.texture, gibs.box, gibs.fade);
 

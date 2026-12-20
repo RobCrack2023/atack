@@ -140,7 +140,9 @@ export function createCupola() {
   const matDark = new THREE.MeshStandardMaterial({ color: 0x1b1e24, roughness: 0.8, metalness: 0.2 });
   const matRail = new THREE.MeshStandardMaterial({ color: 0xd6a416, roughness: 0.4, metalness: 0.55 });
   const matGlass = new THREE.MeshStandardMaterial({
-    color: 0xcfe6ff, roughness: 0.04, metalness: 0, transparent: true, opacity: 0.07,
+    // rugosidad alta: con un cristal casi espejo (0.04) las 3 luces interiores dejaban reflejos puntuales muy intensos, visibles
+    // siempre como "luces" blancas y azules flotando en el cielo y sobre los paneles
+    color: 0xcfe6ff, roughness: 0.65, metalness: 0, transparent: true, opacity: 0.07,
     depthWrite: false, side: THREE.DoubleSide, envMapIntensity: 1.6,
   });
   const matLed = new THREE.MeshBasicMaterial({ color: 0xfff0d2 });
