@@ -1,0 +1,33 @@
+[Unit]
+Description=Estacion Espacial (sitio estatico, detras de la VPS por WireGuard)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=atack
+Group=atack
+WorkingDirectory=/opt/atack
+# Escucha solo en la IP del tunel WireGuard: solo la VPS (10.10.0.1) llega, por ufw. Si wg0 aun no esta arriba, systemd reintenta.
+Environment=NODE_ENV=production HOST=10.10.0.2 PORT=8091 ROOT=dist NODE_OPTIONS=--max-old-space-size=128
+ExecStart=/usr/bin/node servir.mjs
+Restart=always
+RestartSec=3
+MemoryMax=200M
+LimitNOFILE=4096
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+LockPersonality=true
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

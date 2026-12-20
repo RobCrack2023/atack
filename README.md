@@ -22,8 +22,18 @@ Simulación en tiempo real de la ISS sobre la Tierra, publicada en <https://atac
 Ver `tools/README.md`: `build_tex.py` (texturas 8K de la Tierra desde fuentes NASA) y `optimize-iss.mjs` (modelo de la ISS).
 
 ## Despliegue
-- `./deploy.sh` — compila y publica en `/var/www/atack` (nginx + certbot en el VPS).
-- `servidor-local/servir.mjs` — servidor estático sin dependencias para servir `dist/` desde otro equipo (p. ej. por un túnel WireGuard).
+Corre en el **servidor local** (Ubuntu en casa, `192.168.88.232`); la VPS solo hace de "cara" (nginx + HTTPS) y reenvía por el túnel WireGuard:
+
+```
+internet -> VPS (nginx + HTTPS) ==WireGuard== servidor local 10.10.0.2:8091 (atack.service -> servir.mjs -> /opt/atack/dist)
+```
+
+- **Actualizar:** doble clic en `deploy\deploy-local.bat` (compila, empaqueta, sube por SSH con clave y reinicia `atack.service`). Solo desde la red de casa.
+- `deploy/setup-local.sh` — corre en el servidor: crea el usuario `atack`, instala en `/opt/atack`, abre el 8091 en ufw solo para la VPS (10.10.0.1) y arranca el servicio. `--check` solo comprueba.
+- `servidor-local/servir.mjs` — servidor estático sin dependencias (gzip en memoria, caché de 7 días salvo el HTML).
+- **En la VPS** (ya hecho): `/etc/nginx/sites-available/atack` hace `proxy_pass http://10.10.0.2:8091;` y cachea `/tex/`, `/models/`, `/assets/` y `/draco/` (zona en `/etc/nginx/conf.d/atack-cache.conf`, 300 MB, 7 días; si el servidor de casa cae, sigue sirviendo lo cacheado). Tras actualizar el sitio, los archivos con hash nuevo se piden solos; para forzar el resto: `rm -rf /var/cache/nginx/atack/* && systemctl reload nginx`. `/var/www/atack` ya no se usa.
+- **Diagnóstico (servidor local):** `systemctl status atack`, `journalctl -u atack -n 50`, `sudo wg show`.
+- `./deploy.sh` — despliegue antiguo en la VPS (`/var/www/atack`); queda como respaldo.
 
 ## Pendiente / límites conocidos
 - La capa de nubes base es estática y proviene de un mapa de los ejemplos de three.js (licencia sin verificar).
