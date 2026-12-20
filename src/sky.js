@@ -51,6 +51,78 @@ export function createSky(starTexture) {
   return mesh;
 }
 
+// Estrellas puntuales reales (catálogo HYG v4.1, mag <= 7, ~15.600): puntos nítidos con brillo y color (B-V) reales sobre el
+// mapa de fondo, que por ser una imagen de 4K las deja borrosas al acercarse. No titilan (no hay atmósfera).
+const starVert = /* glsl */ `
+attribute float aMag;
+attribute float aCi;
+uniform float uScale;
+uniform float uGain;
+varying vec3 vCol;
+void main() {
+  vec4 p = projectionMatrix * viewMatrix * vec4(position + cameraPosition, 1.0);
+  gl_Position = p.xyww;
+  float flux = pow(10.0, -0.4 * aMag);                    // mag 0 = 1
+  gl_PointSize = uScale * (1.5 + 3.0 * pow(flux, 0.30));
+  float inten = (0.16 + 2.4 * pow(flux, 0.45)) * uGain;
+  // color por B-V: azul (<0) -> blanco (~0.6) -> naranja (~1.4) -> rojo (>1.8)
+  float t = clamp(aCi, -0.3, 2.0);
+  vec3 cB = vec3(0.62, 0.74, 1.00), cW = vec3(1.00, 0.97, 0.92), cO = vec3(1.00, 0.72, 0.48), cR = vec3(1.00, 0.55, 0.34);
+  vec3 c = t < 0.6 ? mix(cB, cW, smoothstep(-0.3, 0.6, t)) : (t < 1.4 ? mix(cW, cO, (t - 0.6) / 0.8) : mix(cO, cR, (t - 1.4) / 0.6));
+  vCol = mix(vec3(1.0), c, 0.75) * inten;
+}`;
+const starFrag = /* glsl */ `
+varying vec3 vCol;
+void main() {
+  vec2 c = gl_PointCoord * 2.0 - 1.0;
+  float a = exp(-dot(c, c) * 3.2);
+  gl_FragColor = vec4(vCol * a, 1.0);
+}`;
+
+/** Estrellas del catálogo (tex/stars.bin, ver tools/build_stars.py). Devuelve el objeto 3D; se rellena al terminar de cargar. */
+export function createStars(url = 'tex/stars.bin') {
+  const mat = new THREE.ShaderMaterial({
+    vertexShader: starVert,
+    fragmentShader: starFrag,
+    blending: THREE.AdditiveBlending,
+    transparent: false,      // se dibuja con el fondo (antes que la Tierra y la ISS) y no sobre ellas
+    depthTest: false,
+    depthWrite: false,
+    uniforms: { uScale: { value: 1 }, uGain: { value: 2 } },
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(0), 3));
+  const pts = new THREE.Points(geo, mat);
+  pts.frustumCulled = false;
+  pts.renderOrder = -999;
+  pts.visible = false;
+  fetch(url).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`${url}: ${r.status}`)))).then((buf) => {
+    const n = new DataView(buf).getUint32(0, true);
+    const v = new DataView(buf, 4);
+    const pos = new Float32Array(n * 3), mag = new Float32Array(n), ci = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const ra = (v.getUint16(i * 6, true) / 65535) * 2 * Math.PI;
+      const dec = (v.getInt16(i * 6 + 2, true) / 32767) * (Math.PI / 2);
+      mag[i] = v.getUint8(i * 6 + 4) / 20 - 2;
+      ci[i] = v.getUint8(i * 6 + 5) / 100 - 0.5;
+      const cd = Math.cos(dec);
+      // ECI (ecuatorial J2000) -> escena: (x, y, z)_eci = (d.x, -d.z, d.y)_escena
+      pos[i * 3] = cd * Math.cos(ra);
+      pos[i * 3 + 1] = Math.sin(dec);
+      pos[i * 3 + 2] = -cd * Math.sin(ra);
+    }
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('aMag', new THREE.BufferAttribute(mag, 1));
+    geo.setAttribute('aCi', new THREE.BufferAttribute(ci, 1));
+    pts.visible = true;
+  }).catch((e) => console.warn('Estrellas puntuales no disponibles:', e.message));   // el fondo sigue funcionando sin ellas
+  return {
+    object: pts,
+    /** Tamaño de los puntos en píxeles del buffer de dibujo */
+    setViewport(pixelRatio, height) { mat.uniforms.uScale.value = pixelRatio * Math.min(1.5, Math.max(0.75, height / 800)); },
+  };
+}
+
 function glowTexture(stops, size = 256) {
   const c = document.createElement('canvas');
   c.width = c.height = size;

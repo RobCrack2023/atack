@@ -8,7 +8,7 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 
 import { IssOrbit, eciToScene, sunDirectionECI, gmst, R_EARTH_KM } from './astro.js';
 import { createEarth, EARTH_R } from './earth.js';
-import { createSky, createSun, createFlare } from './sky.js';
+import { createSky, createStars, createSun, createFlare } from './sky.js';
 import { GibsPatch } from './gibs.js';
 import { createCupola, maxRadiusAt, Y_MIN, Y_MAX } from './cupola.js';
 
@@ -61,6 +61,9 @@ const tleReady = orbit.loadTLE();
 // ───────────── escena ─────────────
 const sky = createSky(loadTexture('tex/stars_4k.jpg', true, 8));
 scene.add(sky);
+const stars = createStars();
+scene.add(stars.object);
+stars.setViewport(renderer.getPixelRatio(), innerHeight);
 const sun = createSun();
 scene.add(sun.group);
 const flare = createFlare();
@@ -432,6 +435,7 @@ addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight, false);
   composer.setSize(innerWidth, innerHeight);
+  stars.setViewport(renderer.getPixelRatio(), innerHeight);
 });
 
 let started = false;

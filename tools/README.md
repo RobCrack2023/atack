@@ -10,3 +10,9 @@ Requiere `numpy pillow scipy`. Fuentes NASA (descargarlas en una carpeta y apunt
 ## `optimize-iss.mjs` — modelo de la ISS
 Parte de «International Space Station (ISS) (D) (IGOAL)» de <https://github.com/nasa/NASA-3D-Resources>. Instrucciones en el encabezado del script.
 En el GLB: cenit = +Y, proa = −X, estribor = +Z, armadura de 108,5 m a lo largo de Z.
+
+## build_stars.py (estrellas puntuales)
+Genera `public/tex/stars.bin` (~15.600 estrellas, mag <= 7) a partir del catálogo HYG v4.1
+(<https://github.com/astronexus/HYG-Database>, `hyg/CURRENT/hygdata_v41.csv`, CC BY-SA 4.0):
+
+    python tools/build_stars.py ruta/hygdata_v41.csv 7.0
