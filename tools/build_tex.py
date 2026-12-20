@@ -63,6 +63,9 @@ print("day ok")
 # 3) datos: R = elevación, G = tierra, B = nubes
 el = open_half(f"{S}/nasa/elev.jpg", "L").resize((W, H), Image.LANCZOS).filter(ImageFilter.GaussianBlur(1.4))
 old = Image.open(f"{S}/nasa/old_data.jpg").split()[2]
+# el mapa de origen (4096 px, ~10 km/px) trae bloques JPEG de 8x8: se suavizan ANTES de ampliar, o se ven como cuadrículas
+# en las nubes y sus sombras al acercarse a la Tierra. El detalle fino lo pone el shader (fbm).
+old = old.filter(ImageFilter.GaussianBlur(1.5))
 clouds = np.asarray(old.resize((W, H), Image.BICUBIC)).astype(np.float32) / 255.0
 lat = np.linspace(90, -90, H)[:, None]
 clouds *= np.clip(1.15 - (np.abs(lat) - 72) / 18.0 * 0.6, 0.45, 1.0)

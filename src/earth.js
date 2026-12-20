@@ -28,6 +28,7 @@ void main() {
 
 // Utilidades compartidas: ruido 3D (sin costuras, sobre la esfera) y conversión dirección -> UV equirectangular
 const noiseGlsl = /* glsl */ `
+#define CLOUD_F0 700.0   // frecuencia base del detalle de nubes: más baja = formas grandes dominan, sin celdas visibles de ~8 px
 float hash13(vec3 p) {
   p = fract(p * 0.1031);
   p += dot(p, p.zyx + 31.32);
@@ -42,9 +43,12 @@ float vnoise(vec3 x) {
 // fBm que solo suma octavas que la pantalla puede resolver (pix = tamaño de píxel en la esfera unitaria)
 float fbm(vec3 p, float pix, float f0) {
   float a = 0.0, w = 0.5, f = f0;
+  // rotación del dominio en cada octava: el ruido de valor tiene celdas alineadas con los ejes y se vería como una retícula
+  const mat3 ROT = mat3(0.00, 0.80, 0.60, -0.80, 0.36, -0.48, -0.60, -0.48, 0.64);
   for (int i = 0; i < 5; i++) {
     float fade = 1.0 - smoothstep(0.18, 0.5, pix * f);
     a += w * fade * (vnoise(p * f) - 0.5);
+    p = ROT * p;
     w *= 0.5; f *= 2.13;
   }
   return a;
@@ -136,12 +140,25 @@ void main() {
   vec2 dUx = dFdx(vUv), dUy = dFdy(vUv);
   if (abs(dUx.x) > 0.5) dUx = vec2(0.0);
   if (abs(dUy.x) > 0.5) dUy = vec2(0.0);
-  float hx = texture2D(tData, vUv + dUx).r - data.r;
-  float hy = texture2D(tData, vUv + dUy).r - data.r;
+  // Cerca de la superficie un solo píxel cae dentro de un texel: la diferencia entre dos muestras de una textura bilineal da una
+  // pendiente CONSTANTE por texel (teselas de ~10 px sobre el terreno). Allí se usa la pendiente por diferencias centrales anchas
+  // (continua) proyectada a la pantalla; al alejarse (píxel >= texel) se mantiene la diferencia directa, que ya promedia el píxel.
+  vec2 eT = vec2(4.0 / 8192.0, 4.0 / 4096.0);   // 4 texels: promedia el periodo de los bloques JPEG de 8 px del canal de relieve
+  float hxu = texture2D(tData, vUv + vec2(eT.x, 0.0)).r - texture2D(tData, vUv - vec2(eT.x, 0.0)).r;
+  float hyv = texture2D(tData, vUv + vec2(0.0, eT.y)).r - texture2D(tData, vUv - vec2(0.0, eT.y)).r;
+  vec2 gUV = vec2(hxu / (2.0 * eT.x), hyv / (2.0 * eT.y));
+  float hxS = dot(gUV, dUx), hyS = dot(gUV, dUy);
+  float hxD = texture2D(tData, vUv + dUx).r - data.r;
+  float hyD = texture2D(tData, vUv + dUy).r - data.r;
+  float texelPx = max(length(dUx * vec2(8192.0, 4096.0)), length(dUy * vec2(8192.0, 4096.0)));
+  float useD = smoothstep(0.6, 1.6, texelPx);
+  float hx = mix(hxS, hxD, useD);
+  float hy = mix(hyS, hyD, useD);
   float dx = fbm(P + dFdx(P), pix, 2600.0) - dtl;
   float dy = fbm(P + dFdy(P), pix, 2600.0) - dtl;
-  hx = clamp(hx, -0.006, 0.006) * land + dx * 0.0018 * land * (0.4 + rough);   // el límite evita el 'acantilado' en la costa
-  hy = clamp(hy, -0.006, 0.006) * land + dy * 0.0018 * land * (0.4 + rough);
+  float snowSmooth = 1.0 - 0.7 * smoothstep(0.55, 0.85, dot(albedo, vec3(0.33)));   // la nieve es lisa: sin microrelieve (a Sol rasante parecía empedrado)
+  hx = clamp(hx, -0.006, 0.006) * land + dx * 0.0018 * land * (0.4 + rough) * snowSmooth;   // el límite evita el 'acantilado' en la costa
+  hy = clamp(hy, -0.006, 0.006) * land + dy * 0.0018 * land * (0.4 + rough) * snowSmooth;
   vec3 sx = dFdx(vWPos), sy = dFdy(vWPos);
   vec3 r1 = cross(sy, N0), r2 = cross(N0, sx);
   float det = dot(sx, r1);
@@ -156,8 +173,12 @@ void main() {
   vec3 sunCol = mix(vec3(1.0, 0.40, 0.14), vec3(1.0, 0.97, 0.93), smoothstep(0.0, 0.30, geo));
 
   // sombra proyectada por las nubes (desplazada hacia el Sol según la altura de la nube)
-  float cShadow = textureLod(tData, dirToUv(towardSun(P, Ll, 0.0016)), 1.0).b;
-  float cloudShadow = mix(1.0 - 0.55 * smoothstep(0.30, 0.90, cShadow), 1.0, pw);   // en el parche las sombras ya están en la foto
+  // Se usa la MISMA densidad que la capa visible de nubes (mapa + detalle fino fbm y el mismo umbral): así la sombra tiene la
+  // forma de la nube que la proyecta y no se ven los píxeles del mapa (~10 km) ni sus bloques JPEG. textureLod evita la costura del UV.
+  vec3 Ps = towardSun(P, Ll, 0.0016);
+  float dShadow = textureLod(tData, dirToUv(Ps), 0.0).b + fbm(Ps, pix, CLOUD_F0) * 0.5;
+  float cShadow = smoothstep(0.34, 0.80, dShadow);
+  float cloudShadow = mix(1.0 - 0.55 * cShadow, 1.0, pw);   // en el parche las sombras ya están en la foto
 
   vec3 diffuse = albedo * 0.82 / 3.14159265 * uSunE * ndl * sunCol * dayMask * cloudShadow;
 
@@ -208,7 +229,7 @@ void main() {
   float pix = length(dFdx(P)) + length(dFdy(P));
 
   float dens = texture2D(tData, vUv).b;
-  dens += fbm(P, pix, 1800.0) * 0.5;                         // bordes y estructura fina de las nubes
+  dens += fbm(P, pix, CLOUD_F0) * 0.5;                         // bordes y estructura fina de las nubes
   float alpha = smoothstep(0.34, 0.80, dens);
   vec2 pcoord = patchCoord(P);
   float pw = patchEdge(pcoord) * uPatchOn;
